@@ -1,0 +1,238 @@
+import React, { useState } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Upload } from "lucide-react";
+
+export default function App() {
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    address: "",
+    colors: "",
+    sqft: "",
+    type: "exterior",
+    notes: "",
+    image: null,
+  });
+
+  const [preview, setPreview] = useState(null);
+  const [price, setPrice] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm({ ...form, [name]: value });
+  };
+
+  const handleFile = (e) => {
+    const file = e.target.files[0];
+    setForm({ ...form, image: file });
+
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setPreview(reader.result);
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // ================= AI IMAGE REPAINT (REAL READY) =================
+  const generatePreview = async () => {
+    if (!form.image || !form.colors) {
+      alert("Upload image and enter colors");
+      return;
+    }
+
+    setLoading(true);
+
+    const data = new FormData();
+    data.append("file", form.image);
+    data.append("colors", form.colors);
+
+    const res = await fetch("/api/ai-preview", {
+      method: "POST",
+      body: data,
+    });
+
+    const result = await res.json();
+    setPreview(result.image);
+
+    setLoading(false);
+  };
+
+  // ================= PRICE CALCULATOR =================
+  const calculatePrice = () => {
+    if (!form.sqft) return;
+
+    let rate = form.type === "interior" ? 2 : 1.5;
+    const estimate = form.sqft * rate;
+
+    setPrice(estimate);
+  };
+
+  // ================= STRIPE CHECKOUT =================
+  const uploadImage = async () => {
+    if (!form.image) return null;
+
+    const data = new FormData();
+    data.append("file", form.image);
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: data,
+    });
+
+    const result = await res.json();
+    return result.url;
+  };
+
+  const createCheckout = async (imageUrl) => {
+    const res = await fetch("/api/create-checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, imageUrl, price }),
+    });
+
+    const data = await res.json();
+    window.location.href = data.url;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const imageUrl = await uploadImage();
+      await createCheckout(imageUrl);
+    } catch (err) {
+      alert("Error booking job");
+    }
+
+    setLoading(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-6">
+      <h1 className="text-3xl font-bold mb-6">Trachawk Painting Co</h1>
+
+      <Card className="max-w-xl mx-auto">
+        <CardContent className="p-6 space-y-4">
+          <h2 className="text-xl font-semibold">Book Your Project</h2>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Input name="name" placeholder="Full Name" onChange={handleChange} required />
+            <Input name="email" type="email" placeholder="Email" onChange={handleChange} required />
+            <Input name="address" placeholder="Property Address" onChange={handleChange} required />
+
+            <Input name="sqft" placeholder="Square Footage" onChange={handleChange} />
+
+            <select name="type" onChange={handleChange} className="w-full p-2 border rounded">
+              <option value="exterior">Exterior</option>
+              <option value="interior">Interior</option>
+            </select>
+
+            <Button type="button" onClick={calculatePrice}>
+              Get Estimate
+            </Button>
+
+            {price && (
+              <div className="bg-green-100 p-3 rounded">Estimated Price: ${price}</div>
+            )}
+
+            <Textarea name="colors" placeholder="Paint colors" onChange={handleChange} />
+            <Textarea name="notes" placeholder="Project details" onChange={handleChange} />
+
+            <label className="flex items-center gap-2 cursor-pointer">
+              <Upload size={18} /> Upload Property Image
+              <input type="file" onChange={handleFile} hidden />
+            </label>
+
+            {preview && <img src={preview} className="rounded-xl border" />}
+
+            <Button type="button" onClick={generatePreview} disabled={loading}>
+              {loading ? "Generating..." : "AI Paint Preview"}
+            </Button>
+
+            <div className="bg-yellow-100 p-3 rounded">
+              $500 booking fee required
+            </div>
+
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? "Processing..." : "Pay & Book"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// ================= ADMIN DASHBOARD (BASIC) =================
+
+/*
+Create /admin page
+
+Fetch bookings from database:
+
+export default function Admin() {
+  const [jobs, setJobs] = useState([]);
+
+  useEffect(() => {
+    fetch('/api/jobs').then(res => res.json()).then(setJobs);
+  }, []);
+
+  return (
+    <div>
+      <h1>All Bookings</h1>
+      {jobs.map(job => (
+        <div key={job.id}>
+          <p>{job.name}</p>
+          <p>{job.address}</p>
+          <img src={job.imageUrl} width={200} />
+        </div>
+      ))}
+    </div>
+  );
+}
+*/
+
+// ================= AI BACKEND =================
+
+/*
+/api/ai-preview.js
+
+Use Replicate or OpenAI image edit
+
+Example (pseudo):
+
+const result = await replicate.run("model", {
+  input: {
+    image: file,
+    prompt: `Repaint house: ${colors}`
+  }
+});
+
+res.json({ image: result });
+*/
+
+// ================= SMS NOTIFICATIONS =================
+
+/*
+Use Twilio:
+
+await client.messages.create({
+  body: `New booking from ${name}`,
+  to: YOUR_PHONE,
+  from: TWILIO_NUMBER
+});
+*/
+
+// ================= MOBILE APP =================
+
+/*
+Use Expo (same backend APIs)
+- Upload photo
+- Show preview
+- Stripe payment link
+*/
